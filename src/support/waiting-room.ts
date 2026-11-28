@@ -32,6 +32,9 @@ const SUPPORT_ENDED_CHANNEL_ID = KANAELE.supportBeendet;
 
 export const SUPPORT_VOICE_CHANNELS: string[] = KANAELE.supportVoice;
 
+/** Unbeantwortete Support-Anfrage: so lange nach dem Verlassen des Warteraums bleibt sie stehen. */
+const SUPPORT_REQUEST_DELETE_MS = 10_000;
+
 // Wartemusik ist optional: Fehlen die Dateien in assets/, bleibt der Bot einfach draußen.
 const WAITING_MUSIC_ONLINE_PATH = join(__dirname, '..', '..', 'assets', 'waiting-music.mp3');
 const WAITING_MUSIC_OFFLINE_PATH = join(__dirname, '..', '..', 'assets', 'waiting-music-offline.mp3');
@@ -411,6 +414,15 @@ export async function handleSupportWaitingRoom(oldState: VoiceState, newState: V
         const alreadyAccepted = currentEmbed?.description?.includes('✅ Angenommen von');
 
         if (!alreadyAccepted && currentEmbed) {
+          // Niemand hat übernommen und der User ist weg: Anfrage nach 10 Sekunden löschen.
+          // Der Timer steht vor dem Bearbeiten, damit die Nachricht auch dann verschwindet,
+          // wenn das Bearbeiten scheitert.
+          setTimeout(async () => {
+            try {
+              await supportMessage.delete();
+            } catch {}
+          }, SUPPORT_REQUEST_DELETE_MS);
+
           const disabledRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
               .setCustomId('disabled_left')
@@ -422,15 +434,12 @@ export async function handleSupportWaitingRoom(oldState: VoiceState, newState: V
 
           const updatedEmbed = EmbedBuilder.from(currentEmbed)
             .setColor(FARBE.grau)
-            .setDescription(currentEmbed.description + `\n\n❌ **User hat den Support-Warteraum verlassen**`);
+            .setDescription(
+              currentEmbed.description +
+                `\n\n❌ **User hat den Support-Warteraum verlassen**\n-# Wird in ${SUPPORT_REQUEST_DELETE_MS / 1000} Sekunden gelöscht.`
+            );
 
           await supportMessage.edit({ embeds: [updatedEmbed], components: [disabledRow] });
-
-          setTimeout(async () => {
-            try {
-              await supportMessage.delete();
-            } catch {}
-          }, 60000);
         }
       } catch (error) {
         console.error('❌ Fehler beim Aktualisieren der Support-Nachricht:', error);
